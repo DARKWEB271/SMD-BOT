@@ -7,7 +7,7 @@ require('dotenv').config();
 // CONFIGURATION — NEW TOKEN
 // ============================================================
 
-const BOT_TOKEN = '8850970823:AAG0xzRBwZDVjn91sUgm5hURz6XdA0zFSq4';
+const BOT_TOKEN = '8850970823:AAG570wPGiDMzAUlOPisoXzMc3LFJPjxqus';
 const PORT = process.env.PORT || 3000;
 
 // Required channels to join
@@ -301,6 +301,223 @@ bot.on('callback_query', async (query) => {
         case 'help': {
             await bot.sendMessage(
                 chatId,
+                `ℹ️ GURU MEDIA DOWNLOADER — Help\n\n` +
+                `📌 How to Use:\n` +
+                `1. Send a video link from any platform\n` +
+                `2. Bot will auto-detect and download\n\n` +
+                `📱 Supported Platforms:\n` +
+                `• TikTok\n` +
+                `• Instagram\n` +
+                `• YouTube\n` +
+                `• Facebook\n` +
+                `• Pinterest\n\n` +
+                `🎵 Music Search:\n` +
+                `/search (song name)\n\n` +
+                `👑 GURU TALHA`
+            );
+            break;
+        }
+
+        default:
+            await bot.sendMessage(chatId, '❌ Unknown option');
+    }
+});
+
+// ============================================================
+// HANDLE VIDEO LINKS
+// ============================================================
+
+bot.on('message', async (msg) => {
+    const chatId = msg.chat.id;
+    const userId = msg.from.id;
+    const text = msg.text;
+
+    if (!text || text.startsWith('/')) return;
+
+    const joined = await checkUserJoined(userId);
+    if (!joined) {
+        await sendJoinRequired(chatId);
+        return;
+    }
+
+    const urlPattern = /(https?:\/\/[^\s]+)/g;
+    const urls = text.match(urlPattern);
+
+    if (!urls) {
+        if (text.toLowerCase().startsWith('search ') || text.toLowerCase().startsWith('/search ')) {
+            const query = text.replace(/^\/?search\s+/i, '').trim();
+            await handleMusicSearch(chatId, query);
+            return;
+        }
+
+        await bot.sendMessage(
+            chatId,
+            `❌ Please send a valid video link.\n\n` +
+            `Supported platforms:\n` +
+            `• TikTok\n` +
+            `• Instagram\n` +
+            `• YouTube\n` +
+            `• Facebook\n` +
+            `• Pinterest`
+        );
+        return;
+    }
+
+    const url = urls[0];
+    const msg1 = await bot.sendMessage(
+        chatId,
+        `🔄 Downloading video...\n\n` +
+        `🔗 ${url}\n\n` +
+        `⏳ Please wait...`
+    );
+
+    try {
+        const result = await downloadVideo(url);
+
+        if (result.success && result.url) {
+            if (users[userId]) {
+                users[userId].downloads = (users[userId].downloads || 0) + 1;
+            }
+            stats.totalDownloads++;
+
+            await bot.sendVideo(chatId, result.url, {
+                caption: `✅ Download Complete!\n\n` +
+                        `📥 Platform: Auto-Detected\n` +
+                        `🎬 Title: ${result.title || 'Video'}\n\n` +
+                        `👑 GURU TALHA`
+            });
+
+            await bot.deleteMessage(chatId, msg1.message_id);
+        } else {
+            await bot.editMessageText(
+                `❌ Download Failed\n\n` +
+                `Could not download video from this link.\n\n` +
+                `🔄 Try:\n` +
+                `• Check if link is correct\n` +
+                `• Try another platform\n` +
+                `• Use /help for support\n\n` +
+                `👑 GURU TALHA`,
+                {
+                    chat_id: chatId,
+                    message_id: msg1.message_id
+                }
+            );
+        }
+    } catch (error) {
+        await bot.editMessageText(
+            `❌ Error\n\n` +
+            `Something went wrong: ${error.message}\n\n` +
+            `👑 GURU TALHA`,
+            {
+                chat_id: chatId,
+                message_id: msg1.message_id
+            }
+        );
+    }
+});
+
+// ============================================================
+// MUSIC SEARCH
+// ============================================================
+
+async function handleMusicSearch(chatId, query) {
+    try {
+        const msg1 = await bot.sendMessage(
+            chatId,
+            `🎵 Searching for: ${query}\n⏳ Please wait...`
+        );
+
+        const response = await axios.get(
+            `https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=5`
+        );
+
+        if (response.data && response.data.data && response.data.data.length > 0) {
+            let result = `🎵 Search Results for: ${query}\n\n`;
+            for (let i = 0; i < Math.min(response.data.data.length, 5); i++) {
+                const track = response.data.data[i];
+                result += `${i+1}. ${track.title} — ${track.artist.name}\n`;
+                result += `   🎧 Listen: ${track.link}\n\n`;
+            }
+            result += `👑 GURU TALHA`;
+
+            await bot.editMessageText(
+                result,
+                {
+                    chat_id: chatId,
+                    message_id: msg1.message_id,
+                    disable_web_page_preview: true
+                }
+            );
+        } else {
+            await bot.editMessageText(
+                `❌ No results found for "${query}"\n\nTry different keywords.`,
+                {
+                    chat_id: chatId,
+                    message_id: msg1.message_id
+                }
+            );
+        }
+    } catch (error) {
+        await bot.sendMessage(
+            chatId,
+            `❌ Music search error: ${error.message}`
+        );
+    }
+}
+
+// ============================================================
+// /search — Music Search Command
+// ============================================================
+
+bot.onText(/\/search (.+)/, async (msg, match) => {
+    const chatId = msg.chat.id;
+    const query = match[1].trim();
+    
+    const joined = await checkUserJoined(msg.from.id);
+    if (!joined) {
+        await sendJoinRequired(chatId);
+        return;
+    }
+
+    await handleMusicSearch(chatId, query);
+});
+
+// ============================================================
+// HEALTH CHECK
+// ============================================================
+
+app.get('/', (req, res) => {
+    res.json({
+        status: 'online',
+        bot: 'running',
+        author: 'GURU TALHA',
+        stats: stats,
+        runtime: getRuntime(),
+        timestamp: new Date().toISOString()
+    });
+});
+
+// ============================================================
+// START SERVER
+// ============================================================
+
+app.listen(PORT, () => {
+    console.log(`🚀 GURU MEDIA DOWNLOADER running on port ${PORT}`);
+    console.log(`👑 Powered by GURU TALHA`);
+    console.log(`📡 Bot: @${BOT_TOKEN.substring(0, 10)}...`);
+});
+
+// ============================================================
+// ERROR HANDLING
+// ============================================================
+
+process.on('uncaughtException', (error) => {
+    console.log(`❌ Uncaught: ${error.message}`);
+});
+
+process.on('unhandledRejection', (error) => {
+    console.log(`❌ Unhandled: ${error}`);
+});  chatId,
                 `ℹ️ GURU MEDIA DOWNLOADER — Help\n\n` +
                 `📌 How to Use:\n` +
                 `1. Send a video link from any platform\n` +
